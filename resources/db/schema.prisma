@@ -1,0 +1,35 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id       Int    @id @default(autoincrement())
+  apiId    Int    @unique
+  name     String
+  username String
+  email    String
+  isActive Boolean @default(true)
+  phone    String?
+  website  String?
+  company  String?
+  address  String?
+  posts    Post[]
+  
+  @@map("users")
+}
+
+model Post {
+  id     Int    @id @default(autoincrement())
+  apiId  Int    @unique
+  title  String
+  body   String
+  userId Int
+  user   User   @relation(fields: [userId], references: [apiId])
+  
+  @@map("posts")
+}

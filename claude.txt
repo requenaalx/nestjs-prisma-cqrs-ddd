@@ -1,0 +1,1520 @@
+# Blog Posts Manager - NestJS + TypeScript + Prisma + Bootstrap
+
+## Estrutura do Projeto
+
+```
+blog-posts-manager/
+├── src/
+│   ├── app.controller.ts
+│   ├── app.module.ts
+│   ├── main.ts
+│   ├── modules/
+│   │   ├── posts/
+│   │   │   ├── posts.controller.ts
+│   │   │   ├── posts.service.ts
+│   │   │   ├── posts.module.ts
+│   │   │   └── dto/
+│   │   │       └── post.dto.ts
+│   │   └── users/
+│   │       ├── users.controller.ts
+│   │       ├── users.service.ts
+│   │       ├── users.module.ts
+│   │       └── dto/
+│   │           └── user.dto.ts
+│   ├── services/
+│   │   └── api.service.ts
+│   └── views/
+│       ├── layouts/
+│       │   └── main.hbs
+│       ├── posts/
+│       │   ├── index.hbs
+│       │   └── show.hbs
+│       └── users/
+│           ├── index.hbs
+│           └── show.hbs
+├── prisma/
+│   ├── schema.prisma
+│   └── migrations/
+├── package.json
+├── tsconfig.json
+└── .env
+```
+
+## 1. Package.json
+
+```json
+{
+  "name": "blog-posts-manager",
+  "version": "1.0.0",
+  "description": "NestJS MVC project with TypeScript, Prisma, and Bootstrap consuming external API",
+  "main": "dist/main.js",
+  "scripts": {
+    "build": "nest build",
+    "format": "prettier --write \"src/**/*.ts\" \"test/**/*.ts\"",
+    "start": "nest start",
+    "start:dev": "nest start --watch",
+    "start:debug": "nest start --debug --watch",
+    "start:prod": "node dist/main",
+    "lint": "eslint \"{src,apps,libs,test}/**/*.ts\" --fix",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:cov": "jest --coverage",
+    "test:debug": "node --inspect-brk -r tsconfig-paths/register -r ts-node/register node_modules/.bin/jest --runInBand",
+    "test:e2e": "jest --config ./test/jest-e2e.json",
+    "prisma:generate": "prisma generate",
+    "prisma:migrate": "prisma migrate dev",
+    "prisma:deploy": "prisma migrate deploy",
+    "prisma:studio": "prisma studio"
+  },
+  "dependencies": {
+    "@nestjs/common": "^10.0.0",
+    "@nestjs/core": "^10.0.0",
+    "@nestjs/platform-express": "^10.0.0",
+    "@nestjs/config": "^3.0.0",
+    "@nestjs/axios": "^3.0.0",
+    "@prisma/client": "^5.0.0",
+    "axios": "^1.4.0",
+    "hbs": "^4.2.0",
+    "reflect-metadata": "^0.1.13",
+    "rxjs": "^7.8.1",
+    "class-validator": "^0.14.0",
+    "class-transformer": "^0.5.1"
+  },
+  "devDependencies": {
+    "@nestjs/cli": "^10.0.0",
+    "@nestjs/schematics": "^10.0.0",
+    "@nestjs/testing": "^10.0.0",
+    "@types/express": "^4.17.17",
+    "@types/jest": "^29.5.2",
+    "@types/node": "^20.3.1",
+    "@types/supertest": "^2.0.12",
+    "@typescript-eslint/eslint-plugin": "^5.59.11",
+    "@typescript-eslint/parser": "^5.59.11",
+    "eslint": "^8.42.0",
+    "eslint-config-prettier": "^8.8.0",
+    "eslint-plugin-prettier": "^4.2.1",
+    "jest": "^29.5.0",
+    "prettier": "^2.8.8",
+    "prisma": "^5.0.0",
+    "source-map-support": "^0.5.21",
+    "supertest": "^6.3.3",
+    "ts-jest": "^29.1.0",
+    "ts-loader": "^9.4.3",
+    "ts-node": "^10.9.1",
+    "tsconfig-paths": "^4.2.1",
+    "typescript": "^5.1.3"
+  }
+}
+```
+
+## 2. Prisma Schema (prisma/schema.prisma)
+
+```prisma
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id       Int    @id @default(autoincrement())
+  apiId    Int    @unique
+  name     String
+  username String
+  email    String
+  phone    String?
+  website  String?
+  company  String?
+  address  String?
+  posts    Post[]
+  
+  @@map("users")
+}
+
+model Post {
+  id     Int    @id @default(autoincrement())
+  apiId  Int    @unique
+  title  String
+  body   String
+  userId Int
+  user   User   @relation(fields: [userId], references: [apiId])
+  
+  @@map("posts")
+}
+```
+
+## 3. Environment Variables (.env)
+
+```env
+DATABASE_URL="file:./dev.db"
+API_BASE_URL="https://jsonplaceholder.typicode.com"
+PORT=3000
+```
+
+## 4. TypeScript Configuration (tsconfig.json)
+
+```json
+{
+  "compilerOptions": {
+    "module": "commonjs",
+    "declaration": true,
+    "removeComments": true,
+    "emitDecoratorMetadata": true,
+    "experimentalDecorators": true,
+    "allowSyntheticDefaultImports": true,
+    "target": "ES2020",
+    "sourceMap": true,
+    "outDir": "./dist",
+    "baseUrl": "./",
+    "incremental": true,
+    "skipLibCheck": true,
+    "strictNullChecks": false,
+    "noImplicitAny": false,
+    "strictBindCallApply": false,
+    "forceConsistentCasingInFileNames": false,
+    "noFallthroughCasesInSwitch": false,
+    "paths": {
+      "@/*": ["src/*"]
+    }
+  }
+}
+```
+
+## 5. Main Application (src/main.ts)
+
+```typescript
+import { NestFactory } from '@nestjs/core';
+import { NestExpressApplication } from '@nestjs/platform-express';
+import { join } from 'path';
+import { AppModule } from './app.module';
+import * as hbs from 'hbs';
+
+async function bootstrap() {
+  const app = await NestFactory.create<NestExpressApplication>(AppModule);
+
+  // Configure view engine
+  app.setBaseViewsDir(join(__dirname, '..', 'views'));
+  app.setViewEngine('hbs');
+  
+  // Configure static assets
+  app.useStaticAssets(join(__dirname, '..', 'public'));
+  
+  // Register partials for handlebars
+  hbs.registerPartials(join(__dirname, '..', 'views', 'partials'));
+  
+  // Register helpers
+  hbs.registerHelper('json', function(context) {
+    return JSON.stringify(context);
+  });
+
+  const port = process.env.PORT || 3000;
+  await app.listen(port);
+  
+  console.log(`🚀 Application is running on: http://localhost:${port}`);
+}
+bootstrap();
+```
+
+## 6. App Module (src/app.module.ts)
+
+```typescript
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { HttpModule } from '@nestjs/axios';
+import { AppController } from './app.controller';
+import { PostsModule } from './modules/posts/posts.module';
+import { UsersModule } from './modules/users/users.module';
+import { ApiService } from './services/api.service';
+import { PrismaService } from './services/prisma.service';
+
+@Module({
+  imports: [
+    ConfigModule.forRoot({
+      isGlobal: true,
+    }),
+    HttpModule.register({
+      timeout: 5000,
+      maxRedirects: 5,
+    }),
+    PostsModule,
+    UsersModule,
+  ],
+  controllers: [AppController],
+  providers: [ApiService, PrismaService],
+  exports: [ApiService, PrismaService],
+})
+export class AppModule {}
+```
+
+## 7. App Controller (src/app.controller.ts)
+
+```typescript
+import { Controller, Get, Render } from '@nestjs/common';
+
+@Controller()
+export class AppController {
+  
+  @Get()
+  @Render('index')
+  getHome() {
+    return {
+      title: 'Blog Posts Manager',
+      message: 'Welcome to our NestJS + TypeScript + Prisma + Bootstrap application!',
+    };
+  }
+}
+```
+
+## 8. API Service (src/services/api.service.ts)
+
+```typescript
+import { Injectable, Logger } from '@nestjs/common';
+import { HttpService } from '@nestjs/axios';
+import { ConfigService } from '@nestjs/config';
+import { AxiosResponse } from 'axios';
+import { Observable, catchError, map, throwError } from 'rxjs';
+
+@Injectable()
+export class ApiService {
+  private readonly logger = new Logger(ApiService.name);
+  private readonly baseUrl: string;
+
+  constructor(
+    private readonly httpService: HttpService,
+    private readonly configService: ConfigService,
+  ) {
+    this.baseUrl = this.configService.get<string>('API_BASE_URL');
+  }
+
+  get<T>(endpoint: string): Observable<T> {
+    const url = `${this.baseUrl}${endpoint}`;
+    this.logger.log(`Making GET request to: ${url}`);
+    
+    return this.httpService.get<T>(url).pipe(
+      map((response: AxiosResponse<T>) => response.data),
+      catchError((error) => {
+        this.logger.error(`API request failed: ${error.message}`, error.stack);
+        return throwError(() => new Error(`Failed to fetch data from ${endpoint}`));
+      }),
+    );
+  }
+}
+```
+
+## 9. Prisma Service (src/services/prisma.service.ts)
+
+```typescript
+import { Injectable, OnModuleInit } from '@nestjs/common';
+import { PrismaClient } from '@prisma/client';
+
+@Injectable()
+export class PrismaService extends PrismaClient implements OnModuleInit {
+  async onModuleInit() {
+    await this.$connect();
+  }
+}
+```
+
+## 10. Post DTOs (src/modules/posts/dto/post.dto.ts)
+
+```typescript
+import { IsString, IsNumber, IsNotEmpty } from 'class-validator';
+
+export class PostDto {
+  @IsNumber()
+  id: number;
+
+  @IsString()
+  @IsNotEmpty()
+  title: string;
+
+  @IsString()
+  @IsNotEmpty()
+  body: string;
+
+  @IsNumber()
+  userId: number;
+}
+
+export class CreatePostDto {
+  @IsString()
+  @IsNotEmpty()
+  title: string;
+
+  @IsString()
+  @IsNotEmpty()
+  body: string;
+
+  @IsNumber()
+  userId: number;
+}
+```
+
+## 11. Posts Service (src/modules/posts/posts.service.ts)
+
+```typescript
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { firstValueFrom } from 'rxjs';
+import { ApiService } from '../../services/api.service';
+import { PrismaService } from '../../services/prisma.service';
+import { PostDto } from './dto/post.dto';
+
+@Injectable()
+export class PostsService {
+  private readonly logger = new Logger(PostsService.name);
+
+  constructor(
+    private readonly apiService: ApiService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  async getAllPosts(): Promise<any[]> {
+    try {
+      // Fetch from API
+      const apiPosts = await firstValueFrom(
+        this.apiService.get<PostDto[]>('/posts')
+      );
+
+      // Save to database
+      for (const post of apiPosts) {
+        await this.prisma.post.upsert({
+          where: { apiId: post.id },
+          update: {
+            title: post.title,
+            body: post.body,
+            userId: post.userId,
+          },
+          create: {
+            apiId: post.id,
+            title: post.title,
+            body: post.body,
+            userId: post.userId,
+          },
+        });
+      }
+
+      // Return posts with user data
+      return this.prisma.post.findMany({
+        include: {
+          user: {
+            select: {
+              name: true,
+              username: true,
+              email: true,
+            },
+          },
+        },
+        orderBy: {
+          apiId: 'asc',
+        },
+      });
+    } catch (error) {
+      this.logger.error('Failed to fetch posts', error.stack);
+      throw error;
+    }
+  }
+
+  async getPostById(id: number): Promise<any> {
+    try {
+      // Try to get from database first
+      let post = await this.prisma.post.findFirst({
+        where: { apiId: id },
+        include: {
+          user: {
+            select: {
+              name: true,
+              username: true,
+              email: true,
+            },
+          },
+        },
+      });
+
+      // If not found in database, fetch from API
+      if (!post) {
+        const apiPost = await firstValueFrom(
+          this.apiService.get<PostDto>(`/posts/${id}`)
+        );
+
+        // Save to database
+        post = await this.prisma.post.create({
+          data: {
+            apiId: apiPost.id,
+            title: apiPost.title,
+            body: apiPost.body,
+            userId: apiPost.userId,
+          },
+          include: {
+            user: {
+              select: {
+                name: true,
+                username: true,
+                email: true,
+              },
+            },
+          },
+        });
+      }
+
+      return post;
+    } catch (error) {
+      this.logger.error(`Failed to fetch post with id ${id}`, error.stack);
+      throw new NotFoundException(`Post with id ${id} not found`);
+    }
+  }
+
+  async getPostsByUserId(userId: number): Promise<any[]> {
+    try {
+      // Fetch from API
+      const apiPosts = await firstValueFrom(
+        this.apiService.get<PostDto[]>(`/posts?userId=${userId}`)
+      );
+
+      // Save to database
+      for (const post of apiPosts) {
+        await this.prisma.post.upsert({
+          where: { apiId: post.id },
+          update: {
+            title: post.title,
+            body: post.body,
+            userId: post.userId,
+          },
+          create: {
+            apiId: post.id,
+            title: post.title,
+            body: post.body,
+            userId: post.userId,
+          },
+        });
+      }
+
+      return this.prisma.post.findMany({
+        where: { userId },
+        include: {
+          user: {
+            select: {
+              name: true,
+              username: true,
+              email: true,
+            },
+          },
+        },
+        orderBy: {
+          apiId: 'asc',
+        },
+      });
+    } catch (error) {
+      this.logger.error(`Failed to fetch posts for user ${userId}`, error.stack);
+      throw error;
+    }
+  }
+}
+```
+
+## 12. Posts Controller (src/modules/posts/posts.controller.ts)
+
+```typescript
+import { Controller, Get, Param, Render, ParseIntPipe, Query } from '@nestjs/common';
+import { PostsService } from './posts.service';
+
+@Controller('posts')
+export class PostsController {
+  constructor(private readonly postsService: PostsService) {}
+
+  @Get()
+  @Render('posts/index')
+  async getAllPosts(@Query('userId') userId?: string) {
+    try {
+      let posts;
+      
+      if (userId) {
+        posts = await this.postsService.getPostsByUserId(parseInt(userId, 10));
+      } else {
+        posts = await this.postsService.getAllPosts();
+      }
+
+      return {
+        title: 'All Posts',
+        posts,
+        selectedUserId: userId ? parseInt(userId, 10) : null,
+      };
+    } catch (error) {
+      return {
+        title: 'All Posts',
+        posts: [],
+        error: 'Failed to load posts. Please try again later.',
+      };
+    }
+  }
+
+  @Get(':id')
+  @Render('posts/show')
+  async getPost(@Param('id', ParseIntPipe) id: number) {
+    try {
+      const post = await this.postsService.getPostById(id);
+      
+      return {
+        title: `Post: ${post.title}`,
+        post,
+      };
+    } catch (error) {
+      return {
+        title: 'Post Not Found',
+        post: null,
+        error: `Post with id ${id} was not found.`,
+      };
+    }
+  }
+}
+```
+
+## 13. Posts Module (src/modules/posts/posts.module.ts)
+
+```typescript
+import { Module } from '@nestjs/common';
+import { HttpModule } from '@nestjs/axios';
+import { PostsController } from './posts.controller';
+import { PostsService } from './posts.service';
+import { ApiService } from '../../services/api.service';
+import { PrismaService } from '../../services/prisma.service';
+
+@Module({
+  imports: [HttpModule],
+  controllers: [PostsController],
+  providers: [PostsService, ApiService, PrismaService],
+  exports: [PostsService],
+})
+export class PostsModule {}
+```
+
+## 14. User DTOs (src/modules/users/dto/user.dto.ts)
+
+```typescript
+import { IsString, IsEmail, IsNumber, IsOptional } from 'class-validator';
+
+export class AddressDto {
+  @IsString()
+  street: string;
+
+  @IsString()
+  suite: string;
+
+  @IsString()
+  city: string;
+
+  @IsString()
+  zipcode: string;
+}
+
+export class CompanyDto {
+  @IsString()
+  name: string;
+
+  @IsOptional()
+  @IsString()
+  catchPhrase?: string;
+
+  @IsOptional()
+  @IsString()
+  bs?: string;
+}
+
+export class UserDto {
+  @IsNumber()
+  id: number;
+
+  @IsString()
+  name: string;
+
+  @IsString()
+  username: string;
+
+  @IsEmail()
+  email: string;
+
+  @IsOptional()
+  @IsString()
+  phone?: string;
+
+  @IsOptional()
+  @IsString()
+  website?: string;
+
+  @IsOptional()
+  address?: AddressDto;
+
+  @IsOptional()
+  company?: CompanyDto;
+}
+```
+
+## 15. Users Service (src/modules/users/users.service.ts)
+
+```typescript
+import { Injectable, Logger, NotFoundException } from '@nestjs/common';
+import { firstValueFrom } from 'rxjs';
+import { ApiService } from '../../services/api.service';
+import { PrismaService } from '../../services/prisma.service';
+import { UserDto } from './dto/user.dto';
+
+@Injectable()
+export class UsersService {
+  private readonly logger = new Logger(UsersService.name);
+
+  constructor(
+    private readonly apiService: ApiService,
+    private readonly prisma: PrismaService,
+  ) {}
+
+  async getAllUsers(): Promise<any[]> {
+    try {
+      // Fetch from API
+      const apiUsers = await firstValueFrom(
+        this.apiService.get<UserDto[]>('/users')
+      );
+
+      // Save to database
+      for (const user of apiUsers) {
+        await this.prisma.user.upsert({
+          where: { apiId: user.id },
+          update: {
+            name: user.name,
+            username: user.username,
+            email: user.email,
+            phone: user.phone || null,
+            website: user.website || null,
+            company: user.company?.name || null,
+            address: user.address ? 
+              `${user.address.street}, ${user.address.city}` : null,
+          },
+          create: {
+            apiId: user.id,
+            name: user.name,
+            username: user.username,
+            email: user.email,
+            phone: user.phone || null,
+            website: user.website || null,
+            company: user.company?.name || null,
+            address: user.address ? 
+              `${user.address.street}, ${user.address.city}` : null,
+          },
+        });
+      }
+
+      return this.prisma.user.findMany({
+        include: {
+          _count: {
+            select: { posts: true },
+          },
+        },
+        orderBy: {
+          apiId: 'asc',
+        },
+      });
+    } catch (error) {
+      this.logger.error('Failed to fetch users', error.stack);
+      throw error;
+    }
+  }
+
+  async getUserById(id: number): Promise<any> {
+    try {
+      // Try to get from database first
+      let user = await this.prisma.user.findFirst({
+        where: { apiId: id },
+        include: {
+          posts: {
+            select: {
+              apiId: true,
+              title: true,
+              body: true,
+            },
+          },
+          _count: {
+            select: { posts: true },
+          },
+        },
+      });
+
+      // If not found in database, fetch from API
+      if (!user) {
+        const apiUser = await firstValueFrom(
+          this.apiService.get<UserDto>(`/users/${id}`)
+        );
+
+        user = await this.prisma.user.create({
+          data: {
+            apiId: apiUser.id,
+            name: apiUser.name,
+            username: apiUser.username,
+            email: apiUser.email,
+            phone: apiUser.phone || null,
+            website: apiUser.website || null,
+            company: apiUser.company?.name || null,
+            address: apiUser.address ? 
+              `${apiUser.address.street}, ${apiUser.address.city}` : null,
+          },
+          include: {
+            posts: {
+              select: {
+                apiId: true,
+                title: true,
+                body: true,
+              },
+            },
+            _count: {
+              select: { posts: true },
+            },
+          },
+        });
+      }
+
+      return user;
+    } catch (error) {
+      this.logger.error(`Failed to fetch user with id ${id}`, error.stack);
+      throw new NotFoundException(`User with id ${id} not found`);
+    }
+  }
+}
+```
+
+## 16. Users Controller (src/modules/users/users.controller.ts)
+
+```typescript
+import { Controller, Get, Param, Render, ParseIntPipe } from '@nestjs/common';
+import { UsersService } from './users.service';
+
+@Controller('users')
+export class UsersController {
+  constructor(private readonly usersService: UsersService) {}
+
+  @Get()
+  @Render('users/index')
+  async getAllUsers() {
+    try {
+      const users = await this.usersService.getAllUsers();
+      
+      return {
+        title: 'All Users',
+        users,
+      };
+    } catch (error) {
+      return {
+        title: 'All Users',
+        users: [],
+        error: 'Failed to load users. Please try again later.',
+      };
+    }
+  }
+
+  @Get(':id')
+  @Render('users/show')
+  async getUser(@Param('id', ParseIntPipe) id: number) {
+    try {
+      const user = await this.usersService.getUserById(id);
+      
+      return {
+        title: `User: ${user.name}`,
+        user,
+      };
+    } catch (error) {
+      return {
+        title: 'User Not Found',
+        user: null,
+        error: `User with id ${id} was not found.`,
+      };
+    }
+  }
+}
+```
+
+## 17. Users Module (src/modules/users/users.module.ts)
+
+```typescript
+import { Module } from '@nestjs/common';
+import { HttpModule } from '@nestjs/axios';
+import { UsersController } from './users.controller';
+import { UsersService } from './users.service';
+import { ApiService } from '../../services/api.service';
+import { PrismaService } from '../../services/prisma.service';
+
+@Module({
+  imports: [HttpModule],
+  controllers: [UsersController],
+  providers: [UsersService, ApiService, PrismaService],
+  exports: [UsersService],
+})
+export class UsersModule {}
+```
+
+## 18. Main Layout (views/layouts/main.hbs)
+
+```html
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>{{title}} - Blog Posts Manager</title>
+    
+    <!-- Bootstrap CSS -->
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/css/bootstrap.min.css" rel="stylesheet">
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap-icons@1.11.1/font/bootstrap-icons.css" rel="stylesheet">
+    
+    <style>
+        body {
+            background-color: #f8f9fa;
+        }
+        .navbar-brand {
+            font-weight: bold;
+        }
+        .card-hover:hover {
+            transform: translateY(-2px);
+            box-shadow: 0 4px 8px rgba(0,0,0,.1);
+            transition: all 0.3s ease;
+        }
+        .post-card .card-body {
+            height: 200px;
+            overflow-y: auto;
+        }
+        .user-card .card-body {
+            height: 180px;
+        }
+        footer {
+            margin-top: 50px;
+            background-color: #343a40;
+            color: white;
+            text-align: center;
+            padding: 20px 0;
+        }
+    </style>
+</head>
+<body>
+    <!-- Navigation -->
+    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
+        <div class="container">
+            <a class="navbar-brand" href="/">
+                <i class="bi bi-journal-text"></i>
+                Blog Posts Manager
+            </a>
+            
+            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarNav">
+                <span class="navbar-toggler-icon"></span>
+            </button>
+            
+            <div class="collapse navbar-collapse" id="navbarNav">
+                <ul class="navbar-nav ms-auto">
+                    <li class="nav-item">
+                        <a class="nav-link" href="/">
+                            <i class="bi bi-house"></i>
+                            Home
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="/posts">
+                            <i class="bi bi-file-text"></i>
+                            Posts
+                        </a>
+                    </li>
+                    <li class="nav-item">
+                        <a class="nav-link" href="/users">
+                            <i class="bi bi-people"></i>
+                            Users
+                        </a>
+                    </li>
+                </ul>
+            </div>
+        </div>
+    </nav>
+
+    <!-- Main Content -->
+    <main class="container my-4">
+        {{#if error}}
+        <div class="alert alert-danger alert-dismissible fade show" role="alert">
+            <i class="bi bi-exclamation-triangle"></i>
+            {{error}}
+            <button type="button" class="btn-close" data-bs-dismiss="alert"></button>
+        </div>
+        {{/if}}
+        
+        {{{body}}}
+    </main>
+
+    <!-- Footer -->
+    <footer>
+        <div class="container">
+            <p>&copy; 2024 Blog Posts Manager. Built with NestJS + TypeScript + Prisma + Bootstrap</p>
+            <p class="small">
+                <i class="bi bi-database"></i> Data from 
+                <a href="https://jsonplaceholder.typicode.com" target="_blank" class="text-light">
+                    JSONPlaceholder API
+                </a>
+            </p>
+        </div>
+    </footer>
+
+    <!-- Bootstrap JS -->
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.2/dist/js/bootstrap.bundle.min.js"></script>
+</body>
+</html>
+```
+
+## 19. Home Page (views/index.hbs)
+
+```html
+<div class="row">
+    <div class="col-12">
+        <div class="jumbotron bg-primary text-white p-5 rounded mb-4">
+            <h1 class="display-4">
+                <i class="bi bi-journal-text"></i>
+                {{title}}
+            </h1>
+            <p class="lead">{{message}}</p>
+            <hr class="my-4">
+            <p>This application demonstrates a complete MVC architecture using modern web technologies.</p>
+            <div class="d-flex gap-3">
+                <a class="btn btn-light btn-lg" href="/posts" role="button">
+                    <i class="bi bi-file-text"></i>
+                    View Posts
+                </a>
+                <a class="btn btn-outline-light btn-lg" href="/users" role="button">
+                    <i class="bi bi-people"></i>
+                    View Users
+                </a>
+            </div>
+        </div>
+    </div>
+</div>
+
+<div class="row">
+    <div class="col-md-6 mb-4">
+        <div class="card h-100">
+            <div class="card-body">
+                <h5 class="card-title">
+                    <i class="bi bi-gear text-primary"></i>
+                    Technologies Used
+                </h5>
+                <ul class="list-unstyled">
+                    <li><i class="bi bi-check-circle text-success"></i> <strong>Node.js</strong> - JavaScript runtime</li>
+                    <li><i class="bi bi-check-circle text-success"></i> <strong>TypeScript</strong> - Type safety</li>
+                    <li><i class="bi bi-check-circle text-success"></i> <strong>NestJS</strong> - Progressive Node.js framework</li>
+                    <li><i class="bi bi-check-circle text-success"></i> <strong>Prisma</strong> - Next-generation ORM</li>
+                    <li><i class="bi bi-check-circle text-success"></i> <strong>Bootstrap</strong> - CSS framework</li>
+                    <li><i class="bi bi-check-circle text-success"></i> <strong>Handlebars</strong> - Template engine</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-md-6 mb-4">
+        <div class="card h-100">
+            <div class="card-body">
+                <h5 class="card-title">
+                    <i class="bi bi-info-circle text-info"></i>
+                    Features
+                </h5>
+                <ul class="list-unstyled">
+                    <li><i class="bi bi-arrow-right text-primary"></i> External API consumption</li>
+                    <li><i class="bi bi-arrow-right text-primary"></i> Database integration with Prisma</li>
+                    <li><i class="bi bi-arrow-right text-primary"></i> Responsive Bootstrap UI</li>
+                    <li><i class="bi bi-arrow-right text-primary"></i> MVC architecture pattern</li>
+                    <li><i class="bi bi-arrow-right text-primary"></i> TypeScript type safety</li>
+                    <li><i class="bi bi-arrow-right text-primary"></i> Error handling & validation</li>
+                </ul>
+            </div>
+        </div>
+    </div>
+</div>
+
+## 20. Posts Index Page (views/posts/index.hbs)
+
+```html
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>
+        <i class="bi bi-file-text"></i>
+        {{title}}
+        {{#if posts}}
+        <span class="badge bg-primary">{{posts.length}}</span>
+        {{/if}}
+    </h2>
+    
+    <div class="dropdown">
+        <button class="btn btn-outline-secondary dropdown-toggle" type="button" data-bs-toggle="dropdown">
+            <i class="bi bi-filter"></i>
+            Filter by User
+        </button>
+        <ul class="dropdown-menu">
+            <li><a class="dropdown-item" href="/posts">All Posts</a></li>
+            {{#each posts}}
+                {{#unless @root.selectedUserId}}
+                <li><a class="dropdown-item" href="/posts?userId={{this.userId}}">{{this.user.name}}</a></li>
+                {{/unless}}
+            {{/each}}
+        </ul>
+    </div>
+</div>
+
+{{#if selectedUserId}}
+<div class="alert alert-info">
+    <i class="bi bi-info-circle"></i>
+    Showing posts by user ID: {{selectedUserId}}
+    <a href="/posts" class="btn btn-sm btn-outline-primary ms-2">
+        <i class="bi bi-x"></i>
+        Clear Filter
+    </a>
+</div>
+{{/if}}
+
+<div class="row">
+    {{#each posts}}
+    <div class="col-lg-6 col-xl-4 mb-4">
+        <div class="card h-100 card-hover post-card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <small class="text-muted">Post #{{this.apiId}}</small>
+                <span class="badge bg-secondary">{{this.user.username}}</span>
+            </div>
+            <div class="card-body">
+                <h6 class="card-title">{{this.title}}</h6>
+                <p class="card-text small">{{this.body}}</p>
+            </div>
+            <div class="card-footer bg-transparent">
+                <div class="d-flex justify-content-between align-items-center">
+                    <small class="text-muted">
+                        <i class="bi bi-person"></i>
+                        {{this.user.name}}
+                    </small>
+                    <a href="/posts/{{this.apiId}}" class="btn btn-primary btn-sm">
+                        <i class="bi bi-eye"></i>
+                        View
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+    {{else}}
+    <div class="col-12">
+        <div class="text-center py-5">
+            <i class="bi bi-file-text display-1 text-muted"></i>
+            <h4 class="text-muted mt-3">No posts found</h4>
+            <p class="text-muted">There are no posts available at the moment.</p>
+            <a href="/posts" class="btn btn-primary">
+                <i class="bi bi-arrow-clockwise"></i>
+                Refresh
+            </a>
+        </div>
+    </div>
+    {{/each}}
+</div>
+
+{{#if posts}}
+<div class="mt-4 text-center">
+    <a href="/users" class="btn btn-outline-primary">
+        <i class="bi bi-people"></i>
+        View All Users
+    </a>
+</div>
+{{/if}}
+
+## 21. Post Show Page (views/posts/show.hbs)
+
+```html
+{{#if post}}
+<div class="row">
+    <div class="col-12 mb-3">
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb">
+                <li class="breadcrumb-item"><a href="/">Home</a></li>
+                <li class="breadcrumb-item"><a href="/posts">Posts</a></li>
+                <li class="breadcrumb-item active">Post #{{post.apiId}}</li>
+            </ol>
+        </nav>
+    </div>
+    
+    <div class="col-lg-8 mx-auto">
+        <div class="card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <div>
+                    <h5 class="mb-0">
+                        <i class="bi bi-file-text"></i>
+                        Post #{{post.apiId}}
+                    </h5>
+                </div>
+                <span class="badge bg-primary">{{post.user.username}}</span>
+            </div>
+            
+            <div class="card-body">
+                <h2 class="card-title text-primary mb-4">{{post.title}}</h2>
+                <p class="card-text lead">{{post.body}}</p>
+            </div>
+            
+            <div class="card-footer">
+                <div class="row align-items-center">
+                    <div class="col-md-8">
+                        <div class="d-flex align-items-center">
+                            <div class="bg-primary rounded-circle d-flex align-items-center justify-content-center me-3" 
+                                 style="width: 40px; height: 40px;">
+                                <i class="bi bi-person text-white"></i>
+                            </div>
+                            <div>
+                                <h6 class="mb-0">{{post.user.name}}</h6>
+                                <small class="text-muted">
+                                    <i class="bi bi-envelope"></i>
+                                    {{post.user.email}}
+                                </small>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="col-md-4 text-end">
+                        <a href="/users/{{post.userId}}" class="btn btn-outline-primary btn-sm">
+                            <i class="bi bi-person"></i>
+                            View Author
+                        </a>
+                    </div>
+                </div>
+            </div>
+        </div>
+        
+        <div class="mt-4 text-center">
+            <a href="/posts" class="btn btn-secondary me-2">
+                <i class="bi bi-arrow-left"></i>
+                Back to Posts
+            </a>
+            <a href="/posts?userId={{post.userId}}" class="btn btn-primary">
+                <i class="bi bi-collection"></i>
+                More from {{post.user.username}}
+            </a>
+        </div>
+    </div>
+</div>
+{{else}}
+<div class="row">
+    <div class="col-12">
+        <div class="text-center py-5">
+            <i class="bi bi-exclamation-triangle display-1 text-danger"></i>
+            <h4 class="text-danger mt-3">{{title}}</h4>
+            <p class="text-muted mb-4">The post you're looking for could not be found.</p>
+            <a href="/posts" class="btn btn-primary">
+                <i class="bi bi-arrow-left"></i>
+                Back to Posts
+            </a>
+        </div>
+    </div>
+</div>
+{{/if}}
+
+## 22. Users Index Page (views/users/index.hbs)
+
+```html
+<div class="d-flex justify-content-between align-items-center mb-4">
+    <h2>
+        <i class="bi bi-people"></i>
+        {{title}}
+        {{#if users}}
+        <span class="badge bg-primary">{{users.length}}</span>
+        {{/if}}
+    </h2>
+</div>
+
+<div class="row">
+    {{#each users}}
+    <div class="col-lg-6 col-xl-4 mb-4">
+        <div class="card h-100 card-hover user-card">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <small class="text-muted">User #{{this.apiId}}</small>
+                <span class="badge bg-info">
+                    {{this._count.posts}} 
+                    {{#if (eq this._count.posts 1)}}post{{else}}posts{{/if}}
+                </span>
+            </div>
+            <div class="card-body">
+                <div class="text-center mb-3">
+                    <div class="bg-primary rounded-circle d-flex align-items-center justify-content-center mx-auto mb-2" 
+                         style="width: 60px; height: 60px;">
+                        <i class="bi bi-person-fill text-white fs-3"></i>
+                    </div>
+                    <h5 class="card-title mb-1">{{this.name}}</h5>
+                    <p class="text-muted small mb-0">@{{this.username}}</p>
+                </div>
+                
+                <div class="small">
+                    <div class="mb-2">
+                        <i class="bi bi-envelope text-muted me-2"></i>
+                        <span class="text-truncate">{{this.email}}</span>
+                    </div>
+                    {{#if this.phone}}
+                    <div class="mb-2">
+                        <i class="bi bi-telephone text-muted me-2"></i>
+                        <span>{{this.phone}}</span>
+                    </div>
+                    {{/if}}
+                    {{#if this.website}}
+                    <div class="mb-2">
+                        <i class="bi bi-globe text-muted me-2"></i>
+                        <span class="text-truncate">{{this.website}}</span>
+                    </div>
+                    {{/if}}
+                    {{#if this.company}}
+                    <div class="mb-2">
+                        <i class="bi bi-building text-muted me-2"></i>
+                        <span class="text-truncate">{{this.company}}</span>
+                    </div>
+                    {{/if}}
+                </div>
+            </div>
+            <div class="card-footer bg-transparent">
+                <div class="d-flex justify-content-between">
+                    <a href="/users/{{this.apiId}}" class="btn btn-primary btn-sm">
+                        <i class="bi bi-eye"></i>
+                        View Profile
+                    </a>
+                    <a href="/posts?userId={{this.apiId}}" class="btn btn-outline-secondary btn-sm">
+                        <i class="bi bi-file-text"></i>
+                        Posts ({{this._count.posts}})
+                    </a>
+                </div>
+            </div>
+        </div>
+    </div>
+    {{else}}
+    <div class="col-12">
+        <div class="text-center py-5">
+            <i class="bi bi-people display-1 text-muted"></i>
+            <h4 class="text-muted mt-3">No users found</h4>
+            <p class="text-muted">There are no users available at the moment.</p>
+            <a href="/users" class="btn btn-primary">
+                <i class="bi bi-arrow-clockwise"></i>
+                Refresh
+            </a>
+        </div>
+    </div>
+    {{/each}}
+</div>
+
+{{#if users}}
+<div class="mt-4 text-center">
+    <a href="/posts" class="btn btn-outline-primary">
+        <i class="bi bi-file-text"></i>
+        View All Posts
+    </a>
+</div>
+{{/if}}
+
+## 23. User Show Page (views/users/show.hbs)
+
+```html
+{{#if user}}
+<div class="row">
+    <div class="col-12 mb-3">
+        <nav aria-label="breadcrumb">
+            <ol class="breadcrumb">
+                <li class="breadcrumb-item"><a href="/">Home</a></li>
+                <li class="breadcrumb-item"><a href="/users">Users</a></li>
+                <li class="breadcrumb-item active">{{user.name}}</li>
+            </ol>
+        </nav>
+    </div>
+    
+    <div class="col-lg-4">
+        <div class="card">
+            <div class="card-header text-center">
+                <div class="bg-primary rounded-circle d-flex align-items-center justify-content-center mx-auto mb-3" 
+                     style="width: 80px; height: 80px;">
+                    <i class="bi bi-person-fill text-white fs-1"></i>
+                </div>
+                <h4 class="mb-1">{{user.name}}</h4>
+                <p class="text-muted mb-0">@{{user.username}}</p>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <h6 class="fw-bold mb-2">
+                        <i class="bi bi-info-circle text-primary me-2"></i>
+                        Contact Information
+                    </h6>
+                    <div class="ps-3">
+                        <div class="mb-2">
+                            <i class="bi bi-envelope text-muted me-2"></i>
+                            <a href="mailto:{{user.email}}" class="text-decoration-none">{{user.email}}</a>
+                        </div>
+                        {{#if user.phone}}
+                        <div class="mb-2">
+                            <i class="bi bi-telephone text-muted me-2"></i>
+                            <a href="tel:{{user.phone}}" class="text-decoration-none">{{user.phone}}</a>
+                        </div>
+                        {{/if}}
+                        {{#if user.website}}
+                        <div class="mb-2">
+                            <i class="bi bi-globe text-muted me-2"></i>
+                            <a href="http://{{user.website}}" target="_blank" class="text-decoration-none">{{user.website}}</a>
+                        </div>
+                        {{/if}}
+                    </div>
+                </div>
+                
+                {{#if user.company}}
+                <div class="mb-3">
+                    <h6 class="fw-bold mb-2">
+                        <i class="bi bi-building text-primary me-2"></i>
+                        Company
+                    </h6>
+                    <div class="ps-3">
+                        <div class="mb-2">
+                            <i class="bi bi-briefcase text-muted me-2"></i>
+                            {{user.company}}
+                        </div>
+                    </div>
+                </div>
+                {{/if}}
+                
+                {{#if user.address}}
+                <div class="mb-3">
+                    <h6 class="fw-bold mb-2">
+                        <i class="bi bi-geo-alt text-primary me-2"></i>
+                        Address
+                    </h6>
+                    <div class="ps-3">
+                        <div class="mb-2">
+                            <i class="bi bi-house text-muted me-2"></i>
+                            {{user.address}}
+                        </div>
+                    </div>
+                </div>
+                {{/if}}
+                
+                <div class="text-center">
+                    <span class="badge bg-success fs-6">
+                        {{user._count.posts}} 
+                        {{#if (eq user._count.posts 1)}}Post Published{{else}}Posts Published{{/if}}
+                    </span>
+                </div>
+            </div>
+        </div>
+    </div>
+    
+    <div class="col-lg-8">
+        <div class="card">
+            <div class="card-header">
+                <h5 class="mb-0">
+                    <i class="bi bi-file-text"></i>
+                    Posts by {{user.name}}
+                    <span class="badge bg-primary">{{user._count.posts}}</span>
+                </h5>
+            </div>
+            <div class="card-body">
+                {{#if user.posts}}
+                <div class="row">
+                    {{#each user.posts}}
+                    <div class="col-md-6 mb-3">
+                        <div class="card h-100">
+                            <div class="card-body">
+                                <h6 class="card-title">{{this.title}}</h6>
+                                <p class="card-text small text-muted">{{this.body}}</p>
+                            </div>
+                            <div class="card-footer bg-transparent">
+                                <a href="/posts/{{this.apiId}}" class="btn btn-primary btn-sm">
+                                    <i class="bi bi-eye"></i>
+                                    Read More
+                                </a>
+                            </div>
+                        </div>
+                    </div>
+                    {{/each}}
+                </div>
+                
+                <div class="text-center mt-3">
+                    <a href="/posts?userId={{user.apiId}}" class="btn btn-outline-primary">
+                        <i class="bi bi-collection"></i>
+                        View All Posts by {{user.username}}
+                    </a>
+                </div>
+                {{else}}
+                <div class="text-center py-4">
+                    <i class="bi bi-file-text display-4 text-muted"></i>
+                    <h6 class="text-muted mt-3">No posts yet</h6>
+                    <p class="text-muted">{{user.name}} hasn't published any posts.</p>
+                </div>
+                {{/if}}
+            </div>
+        </div>
+        
+        <div class="mt-4 text-center">
+            <a href="/users" class="btn btn-secondary me-2">
+                <i class="bi bi-arrow-left"></i>
+                Back to Users
+            </a>
+            <a href="/posts" class="btn btn-primary">
+                <i class="bi bi-file-text"></i>
+                View All Posts
+            </a>
+        </div>
+    </div>
+</div>
+{{else}}
+<div class="row">
+    <div class="col-12">
+        <div class="text-center py-5">
+            <i class="bi bi-exclamation-triangle display-1 text-danger"></i>
+            <h4 class="text-danger mt-3">{{title}}</h4>
+            <p class="text-muted mb-4">The user you're looking for could not be found.</p>
+            <a href="/users" class="btn btn-primary">
+                <i class="bi bi-arrow-left"></i>
+                Back to Users
+            </a>
+        </div>
+    </div>
+</div>
+{{/if}}
+
+## 24. Setup Instructions
+
+### Installation Steps:
+
+```bash
+# 1. Create project directory
+mkdir blog-posts-manager
+cd blog-posts-manager
+
+# 2. Initialize npm and install dependencies
+npm init -y
+npm install @nestjs/common @nestjs/core @nestjs/platform-express @nestjs/config @nestjs/axios @prisma/client axios hbs reflect-metadata rxjs class-validator class-transformer
+
+# 3. Install dev dependencies
+npm install -D @nestjs/cli @nestjs/schematics @nestjs/testing @types/express @types/jest @types/node @types/supertest @typescript-eslint/eslint-plugin @typescript-eslint/parser eslint eslint-config-prettier eslint-plugin-prettier jest prettier prisma source-map-support supertest ts-jest ts-loader ts-node tsconfig-paths typescript
+
+# 4. Generate Prisma client
+npx prisma generate
+
+# 5. Create database and run migrations
+npx prisma migrate dev --name init
+
+# 6. Start development server
+npm run start:dev
+```
+
+### Project Structure:
+The application follows MVC architecture:
+- **Models**: Prisma schema and generated client
+- **Views**: Handlebars templates with Bootstrap
+- **Controllers**: NestJS controllers handling HTTP requests
+- **Services**: Business logic and API consumption
+
+### Features:
+- ✅ External API consumption (JSONPlaceholder)
+- ✅ Database integration with Prisma ORM
+- ✅ Responsive Bootstrap UI
+- ✅ TypeScript type safety
+- ✅ Error handling and validation
+- ✅ MVC architecture pattern
+- ✅ Caching with database storage
+
+### API Endpoints:
+- `GET /` - Home page
+- `GET /posts` - List all posts
+- `GET /posts/:id` - Show specific post
+- `GET /posts?userId=:id` - Posts by user
+- `GET /users` - List all users  
+- `GET /users/:id` - Show specific user
+
+The application will be available at `http://localhost:3000`
